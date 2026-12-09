@@ -8,12 +8,14 @@ import {
   Truck,
   XCircle,
 } from "lucide-react";
+import { NetworkTopology } from "@/components/NetworkTopology";
 import { useSimulation } from "@/context/SimulationContext";
 
 export default function RedistributionPage() {
   const {
     facilities,
     medicines,
+    forecasts,
     proposals,
     approveTransfer,
     rejectTransfer,
@@ -40,6 +42,12 @@ export default function RedistributionPage() {
           constraints.
         </p>
       </div>
+
+      <NetworkTopology
+        facilities={facilities}
+        forecasts={forecasts}
+        proposals={proposals}
+      />
 
       {proposals.length === 0 ? (
         <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-600">

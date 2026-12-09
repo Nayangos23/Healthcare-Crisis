@@ -85,6 +85,33 @@ export default function CommandCenterPage() {
     URL.revokeObjectURL(url);
   }
 
+  function handleExportCsv() {
+    const headers = [
+      "Facility",
+      "Medicine",
+      "TotalStock",
+      "ProjectedDailyUsage",
+      "DaysUntilStockout",
+      "Severity",
+    ];
+    const rows = forecasts.map((f) => [
+      f.facilityId,
+      f.medicineId,
+      f.totalStock,
+      f.projectedDailyUsage,
+      f.daysUntilStockout,
+      f.severity,
+    ]);
+    const csv = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `medpulse-forecasts-day-${currentDay}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -98,14 +125,24 @@ export default function CommandCenterPage() {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleExportReport}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-        >
-          <Download className="h-3.5 w-3.5" aria-hidden="true" />
-          Export Report (JSON)
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Export CSV
+          </button>
+          <button
+            type="button"
+            onClick={handleExportReport}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+          >
+            <Download className="h-3.5 w-3.5" aria-hidden="true" />
+            Export JSON
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards */}
