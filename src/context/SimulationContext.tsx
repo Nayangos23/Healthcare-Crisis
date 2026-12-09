@@ -15,6 +15,12 @@ import {
   generateTransferProposals,
 } from "@/lib/intelligence";
 import {
+  clampInt,
+  createSecureId,
+  isValidFacilityId,
+  isValidMedicineId,
+} from "@/lib/validation";
+import {
   ConsumptionRecord,
   ExpiryRiskItem,
   Facility,
@@ -29,7 +35,11 @@ import {
 export interface AuditLogEntry {
   id: string;
   day: number;
-  action: "TRANSFER_APPROVED" | "TRANSFER_REJECTED" | "EMERGENCY_DISPATCH" | "PROCUREMENT_ORDERED";
+  action:
+    | "TRANSFER_APPROVED"
+    | "TRANSFER_REJECTED"
+    | "EMERGENCY_DISPATCH"
+    | "PROCUREMENT_ORDERED";
   summary: string;
 }
 
@@ -60,8 +70,15 @@ interface SimulationContextValue {
   resetSimulation: () => void;
 }
 
+const FACILITY_MAP = new Map(FACILITIES.map((f) => [f.id, f]));
+const MEDICINE_MAP = new Map(MEDICINES.map((m) => [m.id, m]));
+
 const SimulationContext = createContext<SimulationContextValue | null>(null);
 
+/**
+ * Provides reactive supply-chain simulation state, forecasts, and validated
+ * decision actions across all platform views.
+ */
 export function SimulationProvider({
   children,
 }: {
@@ -148,7 +165,7 @@ export function SimulationProvider({
 
         sourceBatch.quantity -= proposal.quantity;
         next.push({
-          id: `tr-batch-${Date.now()}`,
+          id: createSecureId("tr-batch"),
           facilityId: proposal.toFacilityId,
           medicineId: proposal.medicineId,
           batchNumber: `${sourceBatch.batchNumber}-TR`,
@@ -160,12 +177,12 @@ export function SimulationProvider({
       });
 
       setProposalOverrides((prev) => ({ ...prev, [proposalId]: "Approved" }));
-      const from = FACILITIES.find((f) => f.id === proposal.fromFacilityId);
-      const to = FACILITIES.find((f) => f.id === proposal.toFacilityId);
-      const med = MEDICINES.find((m) => m.id === proposal.medicineId);
+      const from = FACILITY_MAP.get(proposal.fromFacilityId);
+      const to = FACILITY_MAP.get(proposal.toFacilityId);
+      const med = MEDICINE_MAP.get(proposal.medicineId);
       setAuditLog((prev) => [
         {
-          id: `log-${Date.now()}`,
+          id: createSecureId("log"),
           day: currentDay,
           action: "TRANSFER_APPROVED",
           summary: `Approved transfer of ${proposal.quantity} ${med?.unit ?? "units"} of ${med?.name ?? proposal.medicineId} from ${from?.shortCode} to ${to?.shortCode}.`,
@@ -179,20 +196,19 @@ export function SimulationProvider({
   const rejectTransfer = useCallback(
     (proposalId: string) => {
       const proposal = proposals.find((p) => p.id === proposalId);
+      if (!proposal) return;
       setProposalOverrides((prev) => ({ ...prev, [proposalId]: "Rejected" }));
-      if (proposal) {
-        const from = FACILITIES.find((f) => f.id === proposal.fromFacilityId);
-        const to = FACILITIES.find((f) => f.id === proposal.toFacilityId);
-        setAuditLog((prev) => [
-          {
-            id: `log-${Date.now()}`,
-            day: currentDay,
-            action: "TRANSFER_REJECTED",
-            summary: `Rejected transfer proposal ${from?.shortCode} → ${to?.shortCode} (${proposal.quantity} units).`,
-          },
-          ...prev,
-        ]);
-      }
+      const from = FACILITY_MAP.get(proposal.fromFacilityId);
+      const to = FACILITY_MAP.get(proposal.toFacilityId);
+      setAuditLog((prev) => [
+        {
+          id: createSecureId("log"),
+          day: currentDay,
+          action: "TRANSFER_REJECTED",
+          summary: `Rejected transfer proposal ${from?.shortCode} → ${to?.shortCode} (${proposal.quantity} units).`,
+        },
+        ...prev,
+      ]);
     },
     [proposals, currentDay]
   );
@@ -204,8 +220,16 @@ export function SimulationProvider({
       medicineId: string,
       quantity: number
     ) => {
-      const safeQty = Math.max(1, Math.floor(quantity));
-      if (fromFacilityId === toFacilityId) return;
+      if (
+        !isValidFacilityId(fromFacilityId) ||
+        !isValidFacilityId(toFacilityId) ||
+        !isValidMedicineId(medicineId) ||
+        fromFacilityId === toFacilityId
+      ) {
+        return;
+      }
+
+      const safeQty = clampInt(quantity, 1, 500);
 
       setBatches((prev) => {
         const next = structuredClone(prev);
@@ -226,7 +250,7 @@ export function SimulationProvider({
           sb.quantity -= moved;
           remainingToMove -= moved;
           next.push({
-            id: `emg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            id: createSecureId("emg"),
             facilityId: toFacilityId,
             medicineId,
             batchNumber: `${sb.batchNumber}-EMG`,
@@ -238,12 +262,12 @@ export function SimulationProvider({
         return next;
       });
 
-      const from = FACILITIES.find((f) => f.id === fromFacilityId);
-      const to = FACILITIES.find((f) => f.id === toFacilityId);
-      const med = MEDICINES.find((m) => m.id === medicineId);
+      const from = FACILITY_MAP.get(fromFacilityId);
+      const to = FACILITY_MAP.get(toFacilityId);
+      const med = MEDICINE_MAP.get(medicineId);
       setAuditLog((prev) => [
         {
-          id: `log-${Date.now()}`,
+          id: createSecureId("log"),
           day: currentDay,
           action: "EMERGENCY_DISPATCH",
           summary: `Emergency dispatch: ${safeQty} ${med?.unit ?? "units"} of ${med?.name ?? medicineId} from ${from?.shortCode} to ${to?.shortCode}.`,
@@ -257,35 +281,35 @@ export function SimulationProvider({
   const orderProcurement = useCallback(
     (recId: string) => {
       const rec = procurements.find((r) => r.id === recId);
+      if (!rec) return;
       setProcurementOverrides((prev) => ({ ...prev, [recId]: "Ordered" }));
-      if (rec) {
-        const fac = FACILITIES.find((f) => f.id === rec.facilityId);
-        const med = MEDICINES.find((m) => m.id === rec.medicineId);
-        setAuditLog((prev) => [
-          {
-            id: `log-${Date.now()}`,
-            day: currentDay,
-            action: "PROCUREMENT_ORDERED",
-            summary: `Placed replenishment order for ${rec.recommendedQty} ${med?.unit ?? "units"} of ${med?.name} at ${fac?.shortCode}.`,
-          },
-          ...prev,
-        ]);
-      }
+      const fac = FACILITY_MAP.get(rec.facilityId);
+      const med = MEDICINE_MAP.get(rec.medicineId);
+      setAuditLog((prev) => [
+        {
+          id: createSecureId("log"),
+          day: currentDay,
+          action: "PROCUREMENT_ORDERED",
+          summary: `Placed replenishment order for ${rec.recommendedQty} ${med?.unit ?? "units"} of ${med?.name} at ${fac?.shortCode}.`,
+        },
+        ...prev,
+      ]);
     },
     [procurements, currentDay]
   );
 
   const advanceDays = useCallback(
     (days: number) => {
-      const safeDays = Math.max(1, Math.min(30, Math.floor(days)));
+      const safeDays = clampInt(days, 1, 30);
+      const consumptionMap = new Map(
+        consumption.map((c) => [`${c.facilityId}:${c.medicineId}`, c])
+      );
+
       setBatches((prev) => {
         const next = structuredClone(prev);
         for (const facility of FACILITIES) {
           for (const medicine of MEDICINES) {
-            const rec = consumption.find(
-              (c) =>
-                c.facilityId === facility.id && c.medicineId === medicine.id
-            );
+            const rec = consumptionMap.get(`${facility.id}:${medicine.id}`);
             let toConsume = Math.round((rec?.avgDailyUsage ?? 1) * safeDays);
 
             const facBatches = next
@@ -375,6 +399,9 @@ export function SimulationProvider({
   );
 }
 
+/**
+ * Hook for accessing the supply-chain simulation context.
+ */
 export function useSimulation() {
   const ctx = useContext(SimulationContext);
   if (!ctx) {

@@ -10,13 +10,27 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { AlertTriangle } from "lucide-react";
+import { StatusBadge } from "@/components/StatusBadge";
 import { useSimulation } from "@/context/SimulationContext";
 
 export default function StockoutsPage() {
   const { facilities, medicines, forecasts, consumption } = useSimulation();
   const [selectedKey, setSelectedKey] = useState<string>(
     forecasts[0] ? `${forecasts[0].facilityId}:${forecasts[0].medicineId}` : ""
+  );
+
+  const facilityMap = useMemo(
+    () => new Map(facilities.map((f) => [f.id, f])),
+    [facilities]
+  );
+  const medicineMap = useMemo(
+    () => new Map(medicines.map((m) => [m.id, m])),
+    [medicines]
+  );
+  const consumptionMap = useMemo(
+    () =>
+      new Map(consumption.map((c) => [`${c.facilityId}:${c.medicineId}`, c])),
+    [consumption]
   );
 
   const activeForecast =
@@ -26,10 +40,8 @@ export default function StockoutsPage() {
 
   const chartData = useMemo(() => {
     if (!activeForecast) return [];
-    const rec = consumption.find(
-      (c) =>
-        c.facilityId === activeForecast.facilityId &&
-        c.medicineId === activeForecast.medicineId
+    const rec = consumptionMap.get(
+      `${activeForecast.facilityId}:${activeForecast.medicineId}`
     );
     const history = rec?.dailyHistory ?? [];
     const points: { day: string; usage: number; projectedStock: number }[] = [];
@@ -55,7 +67,14 @@ export default function StockoutsPage() {
       });
     }
     return points;
-  }, [activeForecast, consumption]);
+  }, [activeForecast, consumptionMap]);
+
+  const activeFacility = activeForecast
+    ? facilityMap.get(activeForecast.facilityId)
+    : undefined;
+  const activeMedicine = activeForecast
+    ? medicineMap.get(activeForecast.medicineId)
+    : undefined;
 
   return (
     <div className="space-y-6">
@@ -71,30 +90,32 @@ export default function StockoutsPage() {
 
       {/* Chart for Selected Pair */}
       {activeForecast && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+        <section
+          aria-labelledby="stockout-chart-heading"
+          className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
             <div>
-              <h2 className="text-base font-semibold text-slate-900">
+              <h2
+                id="stockout-chart-heading"
+                className="text-base font-semibold text-slate-900"
+              >
                 14-Day Consumption &amp; 10-Day Stock Projection
               </h2>
-              <p className="text-xs text-slate-500">
-                {
-                  facilities.find((f) => f.id === activeForecast.facilityId)
-                    ?.name
-                }{" "}
-                •{" "}
-                {
-                  medicines.find((m) => m.id === activeForecast.medicineId)
-                    ?.name
-                }
+              <p className="text-xs text-slate-600">
+                {activeFacility?.name} • {activeMedicine?.name}
               </p>
             </div>
-            <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-slate-100 text-slate-700">
+            <span className="text-xs font-semibold px-2.5 py-1 rounded-md bg-slate-100 text-slate-800">
               Projected Usage: {activeForecast.projectedDailyUsage}/day
             </span>
           </div>
 
-          <div className="h-64 w-full">
+          <div
+            className="h-64 w-full"
+            role="img"
+            aria-label={`Stock projection chart for ${activeFacility?.shortCode ?? ""} ${activeMedicine?.name ?? ""}, projected to run out in ${activeForecast.daysUntilStockout} days.`}
+          >
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -120,7 +141,7 @@ export default function StockoutsPage() {
               </AreaChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </section>
       )}
 
       {/* Ranked Stockout Table */}
@@ -132,28 +153,44 @@ export default function StockoutsPage() {
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-sm text-left">
-            <thead className="bg-slate-50 text-xs uppercase text-slate-600">
+            <thead className="bg-slate-50 text-xs uppercase text-slate-700">
               <tr>
-                <th className="px-5 py-3">Facility</th>
-                <th className="px-5 py-3">Medicine</th>
-                <th className="px-5 py-3">Current Stock</th>
-                <th className="px-5 py-3">Daily Usage</th>
-                <th className="px-5 py-3">Days Until Stockout</th>
-                <th className="px-5 py-3">Severity</th>
+                <th scope="col" className="px-5 py-3">
+                  Facility
+                </th>
+                <th scope="col" className="px-5 py-3">
+                  Medicine
+                </th>
+                <th scope="col" className="px-5 py-3">
+                  Current Stock
+                </th>
+                <th scope="col" className="px-5 py-3">
+                  Daily Usage
+                </th>
+                <th scope="col" className="px-5 py-3">
+                  Days Until Stockout
+                </th>
+                <th scope="col" className="px-5 py-3">
+                  Severity
+                </th>
+                <th scope="col" className="px-5 py-3">
+                  Inspect
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {forecasts.map((f) => {
-                const fac = facilities.find((x) => x.id === f.facilityId);
-                const med = medicines.find((x) => x.id === f.medicineId);
+                const fac = facilityMap.get(f.facilityId);
+                const med = medicineMap.get(f.medicineId);
                 const key = `${f.facilityId}:${f.medicineId}`;
-                const isSelected = key === `${activeForecast?.facilityId}:${activeForecast?.medicineId}`;
+                const isSelected =
+                  key ===
+                  `${activeForecast?.facilityId}:${activeForecast?.medicineId}`;
 
                 return (
                   <tr
                     key={key}
-                    onClick={() => setSelectedKey(key)}
-                    className={`cursor-pointer transition-colors ${
+                    className={`transition-colors ${
                       isSelected ? "bg-emerald-50/60" : "hover:bg-slate-50"
                     }`}
                   >
@@ -171,20 +208,17 @@ export default function StockoutsPage() {
                       {f.daysUntilStockout} days
                     </td>
                     <td className="px-5 py-3.5">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                          f.severity === "Critical"
-                            ? "bg-rose-100 text-rose-800"
-                            : f.severity === "Warning"
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-emerald-100 text-emerald-800"
-                        }`}
+                      <StatusBadge level={f.severity} />
+                    </td>
+                    <td className="px-5 py-3.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedKey(key)}
+                        aria-pressed={isSelected}
+                        className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                       >
-                        {f.severity === "Critical" && (
-                          <AlertTriangle className="h-3 w-3" />
-                        )}
-                        {f.severity}
-                      </span>
+                        {isSelected ? "Viewing" : "View Chart"}
+                      </button>
                     </td>
                   </tr>
                 );

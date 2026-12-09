@@ -43,6 +43,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-slate-50 text-slate-900">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded-lg focus:bg-emerald-700 focus:text-white focus:text-xs focus:font-semibold"
+      >
+        Skip to main content
+      </a>
       {/* Sidebar */}
       <aside className="w-full lg:w-64 bg-slate-900 text-slate-100 flex flex-col shrink-0">
         <div className="p-5 border-b border-slate-800 flex items-center gap-3">
@@ -152,7 +158,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 p-6 max-w-7xl w-full mx-auto">{children}</main>
+        <main id="main-content" tabIndex={-1} className="flex-1 p-6 max-w-7xl w-full mx-auto focus:outline-none">
+          {children}
+        </main>
       </div>
     </div>
   );

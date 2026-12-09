@@ -6,25 +6,31 @@ import {
   SupplierProfile,
 } from "@/types/supply-chain";
 
+/**
+ * Generates lead-time-aware procurement recommendations using O(1) Map lookups.
+ */
 export function generateProcurementRecommendations(
   facilities: Facility[],
   medicines: Medicine[],
   forecasts: StockoutForecast[],
   suppliers: SupplierProfile[]
 ): ProcurementRecommendation[] {
+  const facilityMap = new Map(facilities.map((f) => [f.id, f]));
+  const medicineMap = new Map(medicines.map((m) => [m.id, m]));
+  const supplierMap = new Map(suppliers.map((s) => [s.medicineId, s]));
+
   const recommendations: ProcurementRecommendation[] = [];
 
   for (const forecast of forecasts) {
-    const facility = facilities.find((f) => f.id === forecast.facilityId);
-    const medicine = medicines.find((m) => m.id === forecast.medicineId);
-    const supplier = suppliers.find((s) => s.medicineId === forecast.medicineId);
+    const facility = facilityMap.get(forecast.facilityId);
+    const medicine = medicineMap.get(forecast.medicineId);
+    const supplier = supplierMap.get(forecast.medicineId);
 
     if (!facility || !medicine || !supplier) continue;
 
     const reorderPointDays = supplier.leadTimeDays + medicine.minSafetyDays;
     if (forecast.daysUntilStockout > reorderPointDays) continue;
 
-    // Target 21 days of coverage beyond lead time
     const targetDays = supplier.leadTimeDays + 21;
     const rawQty = Math.ceil(
       targetDays * forecast.projectedDailyUsage - forecast.totalStock
@@ -59,5 +65,7 @@ export function generateProcurementRecommendations(
     });
   }
 
-  return recommendations.sort((a, b) => a.daysUntilStockout - b.daysUntilStockout);
+  return recommendations.sort(
+    (a, b) => a.daysUntilStockout - b.daysUntilStockout
+  );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import {
   ArrowRight,
   CheckCircle2,
@@ -18,6 +19,15 @@ export default function RedistributionPage() {
     rejectTransfer,
   } = useSimulation();
 
+  const facilityMap = useMemo(
+    () => new Map(facilities.map((f) => [f.id, f])),
+    [facilities]
+  );
+  const medicineMap = useMemo(
+    () => new Map(medicines.map((m) => [m.id, m])),
+    [medicines]
+  );
+
   return (
     <div className="space-y-6">
       <div>
@@ -32,18 +42,18 @@ export default function RedistributionPage() {
       </div>
 
       {proposals.length === 0 ? (
-        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-600">
           No active transfer proposals are needed right now.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4">
           {proposals.map((p) => {
-            const from = facilities.find((f) => f.id === p.fromFacilityId);
-            const to = facilities.find((f) => f.id === p.toFacilityId);
-            const med = medicines.find((m) => m.id === p.medicineId);
+            const from = facilityMap.get(p.fromFacilityId);
+            const to = facilityMap.get(p.toFacilityId);
+            const med = medicineMap.get(p.medicineId);
 
             return (
-              <div
+              <article
                 key={p.id}
                 className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-5"
               >
@@ -52,7 +62,10 @@ export default function RedistributionPage() {
                     <span className="font-semibold text-slate-900">
                       {from?.shortCode}
                     </span>
-                    <ArrowRight className="h-4 w-4 text-slate-400" />
+                    <ArrowRight
+                      className="h-4 w-4 text-slate-500"
+                      aria-hidden="true"
+                    />
                     <span className="font-semibold text-slate-900">
                       {to?.shortCode}
                     </span>
@@ -63,18 +76,24 @@ export default function RedistributionPage() {
 
                   <p className="text-sm text-slate-600">{p.reason}</p>
 
-                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-slate-700">
                     <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100">
-                      <Truck className="h-3.5 w-3.5 text-slate-500" />
+                      <Truck
+                        className="h-3.5 w-3.5 text-slate-600"
+                        aria-hidden="true"
+                      />
                       {p.distanceKm} km ({p.transitHours}h transit)
                     </span>
                     <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-100">
-                      <Snowflake className="h-3.5 w-3.5 text-sky-600" />
+                      <Snowflake
+                        className="h-3.5 w-3.5 text-sky-600"
+                        aria-hidden="true"
+                      />
                       {p.coldChainCompatible
                         ? "Cold-Chain / Handling Verified"
                         : "Incompatible"}
                     </span>
-                    <span className="px-2 py-1 rounded bg-emerald-50 text-emerald-700 font-medium">
+                    <span className="px-2 py-1 rounded bg-emerald-50 text-emerald-800 font-medium">
                       +{p.coverageGainDays}d coverage
                     </span>
                     {p.expirySavedUnits > 0 && (
@@ -89,17 +108,21 @@ export default function RedistributionPage() {
                   {p.status === "Pending" ? (
                     <>
                       <button
+                        type="button"
                         onClick={() => approveTransfer(p.id)}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                        aria-label={`Approve transfer of ${p.quantity} ${med?.unit ?? "units"} from ${from?.shortCode} to ${to?.shortCode}`}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                       >
-                        <CheckCircle2 className="h-4 w-4" />
+                        <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
                         Approve Transfer
                       </button>
                       <button
+                        type="button"
                         onClick={() => rejectTransfer(p.id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
+                        aria-label={`Reject transfer from ${from?.shortCode} to ${to?.shortCode}`}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                       >
-                        <XCircle className="h-4 w-4" />
+                        <XCircle className="h-4 w-4" aria-hidden="true" />
                         Reject
                       </button>
                     </>
@@ -108,14 +131,14 @@ export default function RedistributionPage() {
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
                         p.status === "Approved"
                           ? "bg-emerald-100 text-emerald-800"
-                          : "bg-slate-100 text-slate-600"
+                          : "bg-slate-100 text-slate-700"
                       }`}
                     >
                       {p.status}
                     </span>
                   )}
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>

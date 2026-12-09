@@ -7,12 +7,19 @@ import {
   SUPPLIERS,
 } from "@/data/seed";
 import {
+  clampInt,
+  createSecureId,
+  isValidFacilityId,
+  isValidMedicineId,
+} from "@/lib/validation";
+import {
   buildDecisionExplanation,
   computeExpiryRisks,
   computeStockoutForecasts,
   findNearestAvailableStock,
   generateProcurementRecommendations,
   generateTransferProposals,
+  getProjectedDailyUsage,
 } from "../index";
 
 describe("Supply Chain Intelligence Engine (README Scenario & Edge Cases)", () => {
@@ -40,7 +47,7 @@ describe("Supply Chain Intelligence Engine (README Scenario & Edge Cases)", () =
       MEDICINES,
       INITIAL_BATCHES,
       CONSUMPTION_RECORDS,
-      100 // Day 100: most initial batches are expired
+      100
     );
 
     const facAMedX = forecasts.find(
@@ -91,6 +98,37 @@ describe("Supply Chain Intelligence Engine (README Scenario & Edge Cases)", () =
     expect(bToA!.coldChainCompatible).toBe(true);
   });
 
+  it("blocks cold-chain transfers when a facility lacks cold-chain support", () => {
+    const modifiedFacilities = FACILITIES.map((f) =>
+      f.id === "fac-b" ? { ...f, coldChainSupported: false } : f
+    );
+    const forecasts = computeStockoutForecasts(
+      modifiedFacilities,
+      MEDICINES,
+      INITIAL_BATCHES,
+      CONSUMPTION_RECORDS
+    );
+    const expiryRisks = computeExpiryRisks(
+      modifiedFacilities,
+      MEDICINES,
+      INITIAL_BATCHES,
+      CONSUMPTION_RECORDS
+    );
+    const proposals = generateTransferProposals(
+      modifiedFacilities,
+      MEDICINES,
+      INITIAL_BATCHES,
+      forecasts,
+      expiryRisks,
+      CONSUMPTION_RECORDS
+    );
+
+    const coldChainToB = proposals.find(
+      (p) => p.toFacilityId === "fac-b" && p.medicineId === "med-y"
+    );
+    expect(coldChainToB).toBeUndefined();
+  });
+
   it("locates nearest available stock for Emergency Patient Triage", () => {
     const matches = findNearestAvailableStock(
       "fac-a",
@@ -102,10 +140,13 @@ describe("Supply Chain Intelligence Engine (README Scenario & Edge Cases)", () =
     );
 
     expect(matches.length).toBeGreaterThan(0);
+    expect(matches.every((m) => m.facility.id !== "fac-a")).toBe(true);
     expect(matches[0].distanceKm).toBeLessThanOrEqual(
       matches[matches.length - 1].distanceKm
     );
-    expect(matches.some((m) => m.facility.id === "fac-b" && m.availableUnits === 100)).toBe(true);
+    expect(
+      matches.some((m) => m.facility.id === "fac-b" && m.availableUnits === 100)
+    ).toBe(true);
   });
 
   it("generates procurement recommendations when stockout is faster than lead time", () => {
@@ -176,5 +217,25 @@ describe("Supply Chain Intelligence Engine (README Scenario & Edge Cases)", () =
     expect(explanation.why.length).toBeGreaterThan(0);
     expect(explanation.affected.length).toBeGreaterThan(0);
     expect(explanation.recommendedActions.length).toBeGreaterThan(0);
+  });
+
+  it("handles empty consumption history and validates security helpers", () => {
+    expect(
+      getProjectedDailyUsage({
+        facilityId: "fac-a",
+        medicineId: "med-x",
+        dailyHistory: [],
+        avgDailyUsage: 3.5,
+        trendFactor: "stable",
+      })
+    ).toBe(3.5);
+
+    expect(isValidFacilityId("fac-a")).toBe(true);
+    expect(isValidFacilityId("unknown")).toBe(false);
+    expect(isValidMedicineId("med-x")).toBe(true);
+    expect(isValidMedicineId("<script>")).toBe(false);
+    expect(clampInt(999, 1, 30)).toBe(30);
+    expect(clampInt(Number.NaN, 1, 30)).toBe(1);
+    expect(createSecureId("log")).toMatch(/^log-/);
   });
 });

@@ -28,7 +28,7 @@ export function calculateDistanceKm(a: Facility, b: Facility): number {
 
 /**
  * Matches surplus/near-expiry inventory with deficit facilities while respecting
- * expiry windows and transport/cold-chain constraints.
+ * expiry windows and transport/cold-chain constraints using O(1) Map lookups.
  */
 export function generateTransferProposals(
   facilities: Facility[],
@@ -39,18 +39,40 @@ export function generateTransferProposals(
   consumption: ConsumptionRecord[],
   currentDay = 0
 ): TransferProposal[] {
-  const proposals: TransferProposal[] = [];
-
-  const deficitForecasts = forecasts.filter(
-    (f) => f.severity === "Critical" || f.severity === "Warning"
+  const facilityMap = new Map(facilities.map((f) => [f.id, f]));
+  const medicineMap = new Map(medicines.map((m) => [m.id, m]));
+  const forecastMap = new Map(
+    forecasts.map((f) => [`${f.facilityId}:${f.medicineId}`, f])
+  );
+  const expiryMap = new Map(expiryRisks.map((e) => [e.batchId, e]));
+  const consumptionMap = new Map(
+    consumption.map((c) => [`${c.facilityId}:${c.medicineId}`, c])
   );
 
-  for (const deficit of deficitForecasts) {
-    const targetFacility = facilities.find((f) => f.id === deficit.facilityId);
-    const medicine = medicines.find((m) => m.id === deficit.medicineId);
+  // Pre-group valid batches by medicineId sorted FEFO (earliest expiry first)
+  const batchesByMedicine = new Map<string, InventoryBatch[]>();
+  for (const b of batches) {
+    if (b.quantity > 0 && b.expiryDaysFromStart - currentDay > 3) {
+      const list = batchesByMedicine.get(b.medicineId) ?? [];
+      list.push(b);
+      batchesByMedicine.set(b.medicineId, list);
+    }
+  }
+  for (const list of batchesByMedicine.values()) {
+    list.sort((a, b) => a.expiryDaysFromStart - b.expiryDaysFromStart);
+  }
+
+  const proposals: TransferProposal[] = [];
+
+  for (const deficit of forecasts) {
+    if (deficit.severity !== "Critical" && deficit.severity !== "Warning") {
+      continue;
+    }
+
+    const targetFacility = facilityMap.get(deficit.facilityId);
+    const medicine = medicineMap.get(deficit.medicineId);
     if (!targetFacility || !medicine) continue;
 
-    // Desired quantity to reach minSafetyDays + 7 days buffer
     const desiredCoverageDays = medicine.minSafetyDays + 7;
     const neededUnits = Math.max(
       1,
@@ -59,34 +81,31 @@ export function generateTransferProposals(
       )
     );
 
-    // Find surplus facilities with healthy stock or expiring batches
-    const candidateBatches = batches
-      .filter((b) => {
-        if (b.medicineId !== medicine.id || b.facilityId === targetFacility.id)
-          return false;
-        const daysToExpiry = b.expiryDaysFromStart - currentDay;
-        return b.quantity > 0 && daysToExpiry > 3; // must survive transit + usage
-      })
-      .sort((a, b) => a.expiryDaysFromStart - b.expiryDaysFromStart); // FEFO first
+    const candidateBatches = batchesByMedicine.get(medicine.id) ?? [];
 
     for (const batch of candidateBatches) {
-      const sourceFacility = facilities.find((f) => f.id === batch.facilityId);
+      if (batch.facilityId === targetFacility.id) continue;
+
+      const sourceFacility = facilityMap.get(batch.facilityId);
       if (!sourceFacility) continue;
 
-      const sourceForecast = forecasts.find(
-        (f) => f.facilityId === sourceFacility.id && f.medicineId === medicine.id
+      const sourceForecast = forecastMap.get(
+        `${sourceFacility.id}:${medicine.id}`
       );
-      if (!sourceForecast || sourceForecast.daysUntilStockout <= medicine.minSafetyDays + 3) {
+      if (
+        !sourceForecast ||
+        sourceForecast.daysUntilStockout <= medicine.minSafetyDays + 3
+      ) {
         continue;
       }
 
       const coldChainCompatible =
         medicine.storageRequirement !== "Cold-Chain" ||
-        (sourceFacility.coldChainSupported && targetFacility.coldChainSupported);
+        (sourceFacility.coldChainSupported &&
+          targetFacility.coldChainSupported);
 
       if (!coldChainCompatible) continue;
 
-      // Keep at least safety buffer at source
       const sourceSafetyUnits = Math.ceil(
         sourceForecast.projectedDailyUsage * (medicine.minSafetyDays + 3)
       );
@@ -94,13 +113,17 @@ export function generateTransferProposals(
         0,
         sourceForecast.totalStock - sourceSafetyUnits
       );
-      const transferQty = Math.min(neededUnits, batch.quantity, maxSourceSurplus);
+      const transferQty = Math.min(
+        neededUnits,
+        batch.quantity,
+        maxSourceSurplus
+      );
       if (transferQty <= 0) continue;
 
       const distanceKm = calculateDistanceKm(sourceFacility, targetFacility);
       const transitHours = Number((distanceKm / 35 + 0.5).toFixed(1));
 
-      const expiryItem = expiryRisks.find((e) => e.batchId === batch.id);
+      const expiryItem = expiryMap.get(batch.id);
       const expirySavedUnits = expiryItem
         ? Math.min(transferQty, expiryItem.atRiskWasteUnits)
         : 0;
@@ -109,9 +132,8 @@ export function generateTransferProposals(
         (transferQty / Math.max(0.5, deficit.projectedDailyUsage)).toFixed(1)
       );
 
-      const targetConsumption = consumption.find(
-        (c) =>
-          c.facilityId === targetFacility.id && c.medicineId === medicine.id
+      const targetConsumption = consumptionMap.get(
+        `${targetFacility.id}:${medicine.id}`
       );
       const trendNote =
         targetConsumption?.trendFactor === "spike"
@@ -136,12 +158,14 @@ export function generateTransferProposals(
         status: "Pending",
       });
 
-      break; // One primary proposal per deficit facility+medicine
+      break;
     }
   }
 
   return proposals.sort(
-    (a, b) => b.expirySavedUnits - a.expirySavedUnits || b.coverageGainDays - a.coverageGainDays
+    (a, b) =>
+      b.expirySavedUnits - a.expirySavedUnits ||
+      b.coverageGainDays - a.coverageGainDays
   );
 }
 
@@ -170,25 +194,37 @@ export function findNearestAvailableStock(
   const medicine = medicines.find((m) => m.id === medicineId);
   if (!target || !medicine) return [];
 
+  // Aggregate available units and earliest expiry per facility in a single pass
+  const stockByFacility = new Map<
+    string,
+    { units: number; earliestExpiry: number }
+  >();
+  for (const b of batches) {
+    const remDays = b.expiryDaysFromStart - currentDay;
+    if (
+      b.medicineId === medicine.id &&
+      b.facilityId !== target.id &&
+      b.quantity > 0 &&
+      remDays > 1
+    ) {
+      const curr = stockByFacility.get(b.facilityId);
+      if (!curr) {
+        stockByFacility.set(b.facilityId, {
+          units: b.quantity,
+          earliestExpiry: remDays,
+        });
+      } else {
+        curr.units += b.quantity;
+        if (remDays < curr.earliestExpiry) curr.earliestExpiry = remDays;
+      }
+    }
+  }
+
   const matches: NearestStockMatch[] = [];
-
   for (const fac of facilities) {
-    if (fac.id === target.id) continue;
+    const info = stockByFacility.get(fac.id);
+    if (!info || info.units <= 0) continue;
 
-    const validBatches = batches.filter(
-      (b) =>
-        b.facilityId === fac.id &&
-        b.medicineId === medicine.id &&
-        b.quantity > 0 &&
-        b.expiryDaysFromStart - currentDay > 1
-    );
-
-    const availableUnits = validBatches.reduce((sum, b) => sum + b.quantity, 0);
-    if (availableUnits <= 0) continue;
-
-    const earliestExpiryDays = Math.min(
-      ...validBatches.map((b) => b.expiryDaysFromStart - currentDay)
-    );
     const distanceKm = calculateDistanceKm(fac, target);
     const transitHours = Number((distanceKm / 35 + 0.5).toFixed(1));
     const coldChainCompatible =
@@ -197,11 +233,11 @@ export function findNearestAvailableStock(
 
     matches.push({
       facility: fac,
-      availableUnits,
+      availableUnits: info.units,
       distanceKm,
       transitHours,
       coldChainCompatible,
-      earliestExpiryDays,
+      earliestExpiryDays: info.earliestExpiry,
     });
   }
 

@@ -1,11 +1,26 @@
 "use client";
 
+import { useMemo } from "react";
 import { AlertCircle, CheckCircle2, ShoppingCart } from "lucide-react";
+import { StatusBadge } from "@/components/StatusBadge";
 import { useSimulation } from "@/context/SimulationContext";
 
 export default function ProcurementPage() {
   const { facilities, medicines, suppliers, procurements, orderProcurement } =
     useSimulation();
+
+  const facilityMap = useMemo(
+    () => new Map(facilities.map((f) => [f.id, f])),
+    [facilities]
+  );
+  const medicineMap = useMemo(
+    () => new Map(medicines.map((m) => [m.id, m])),
+    [medicines]
+  );
+  const supplierMap = useMemo(
+    () => new Map(suppliers.map((s) => [s.medicineId, s])),
+    [suppliers]
+  );
 
   return (
     <div className="space-y-6">
@@ -21,24 +36,30 @@ export default function ProcurementPage() {
 
       <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex items-center gap-2">
-          <ShoppingCart className="h-4 w-4 text-emerald-600" />
+          <ShoppingCart
+            className="h-4 w-4 text-emerald-600"
+            aria-hidden="true"
+          />
           <h2 className="text-base font-semibold text-slate-900">
             Recommended Replenishment Orders
           </h2>
         </div>
 
         {procurements.length === 0 ? (
-          <div className="p-6 text-sm text-slate-500 flex items-center gap-2">
-            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          <div className="p-6 text-sm text-slate-600 flex items-center gap-2">
+            <CheckCircle2
+              className="h-4 w-4 text-emerald-600"
+              aria-hidden="true"
+            />
             All facilities have sufficient coverage above supplier lead-time
             thresholds.
           </div>
         ) : (
           <div className="divide-y divide-slate-200">
             {procurements.map((rec) => {
-              const fac = facilities.find((f) => f.id === rec.facilityId);
-              const med = medicines.find((m) => m.id === rec.medicineId);
-              const sup = suppliers.find((s) => s.medicineId === rec.medicineId);
+              const fac = facilityMap.get(rec.facilityId);
+              const med = medicineMap.get(rec.medicineId);
+              const sup = supplierMap.get(rec.medicineId);
 
               return (
                 <div
@@ -50,20 +71,13 @@ export default function ProcurementPage() {
                       <span className="font-semibold text-slate-900">
                         {fac?.shortCode} • {med?.name}
                       </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
-                          rec.urgency === "Critical"
-                            ? "bg-rose-100 text-rose-800"
-                            : rec.urgency === "High"
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-sky-100 text-sky-800"
-                        }`}
-                      >
-                        {rec.urgency} Urgency
-                      </span>
+                      <StatusBadge
+                        level={rec.urgency}
+                        label={`${rec.urgency} Urgency`}
+                      />
                       {rec.bridgeTransferNeeded && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-                          <AlertCircle className="h-3 w-3" />
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-50 text-rose-800 border border-rose-200">
+                          <AlertCircle className="h-3 w-3" aria-hidden="true" />
                           Bridge Transfer Needed
                         </span>
                       )}
@@ -71,7 +85,7 @@ export default function ProcurementPage() {
 
                     <p className="text-sm text-slate-600">{rec.rationale}</p>
 
-                    <div className="text-xs text-slate-500 flex flex-wrap gap-4 pt-1">
+                    <div className="text-xs text-slate-600 flex flex-wrap gap-4 pt-1">
                       <span>Supplier: {sup?.supplierName}</span>
                       <span>Lead Time: {rec.leadTimeDays} days</span>
                       <span>Current Stock: {rec.currentStock}</span>
@@ -87,8 +101,10 @@ export default function ProcurementPage() {
                   <div className="shrink-0">
                     {rec.status === "Pending" ? (
                       <button
+                        type="button"
                         onClick={() => orderProcurement(rec.id)}
-                        className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+                        aria-label={`Place replenishment order for ${rec.recommendedQty} ${med?.unit ?? "units"} of ${med?.name} at ${fac?.shortCode}`}
+                        className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                       >
                         Place Order ({rec.recommendedQty})
                       </button>
