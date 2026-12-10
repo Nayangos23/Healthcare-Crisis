@@ -40,3 +40,5 @@ AI analyses their consumption patterns and discovers:
 The platform recommends a possible redistribution, checks stock constraints and generates a transfer proposal for authorised personnel.
 
 No physical intervention is expected from participants. They only need to demonstrate the intelligence and decision-making workflow using simulated data.
+
+We'll add more featues later
